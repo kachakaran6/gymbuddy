@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../domain/models/models.dart';
 import '../../core/utils/date_utils.dart';
 import '../../core/services/review_service.dart';
+import 'widgets/share_workout_modal.dart';
 
 class WorkoutSummaryScreen extends StatelessWidget {
   final WorkoutSessionModel workout;
@@ -29,26 +30,74 @@ class WorkoutSummaryScreen extends StatelessWidget {
         title: const Text('Workout Summary'),
         centerTitle: true,
         automaticallyImplyLeading: false,
+        actions: [
+          IconButton(
+            tooltip: 'Share Workout',
+            icon: const Icon(Icons.share_rounded),
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              ShareWorkoutModal.show(
+                context,
+                workout: workout,
+                newPRs: newPRs,
+                weightUnit: weightUnit,
+              );
+            },
+          ),
+        ],
       ),
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-          child: FilledButton(
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(52),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  icon: const Icon(Icons.share_rounded, size: 18),
+                  label: const Text(
+                    'Share',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                  ),
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    ShareWorkoutModal.show(
+                      context,
+                      workout: workout,
+                      newPRs: newPRs,
+                      weightUnit: weightUnit,
+                    );
+                  },
+                ),
               ),
-            ),
-            onPressed: () {
-              HapticFeedback.mediumImpact();
-              ReviewService.requestInAppReviewIfEligible();
-              Navigator.of(context).pop();
-            },
-            child: const Text(
-              'Back to Home',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 3,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                  onPressed: () {
+                    HapticFeedback.mediumImpact();
+                    ReviewService.requestInAppReviewIfEligible();
+                    Navigator.of(context).pop();
+                  },
+                  child: const Text(
+                    'Back to Home',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../data/catalog/catalog_exercise.dart';
+import '../../data/catalog/exercise_catalog.dart';
 import '../../domain/models/models.dart';
 import 'exercise_library_screen.dart';
 
@@ -263,9 +265,46 @@ class _ExercisePickerSheetState extends ConsumerState<_ExercisePickerSheet> {
                     }).toList();
 
                     final trimmedQuery = _searchQuery.trim();
-                    final hasExactMatch = exercises.any((e) => e.name.toLowerCase() == trimmedQuery.toLowerCase());
 
-                    if (filtered.isEmpty) {
+                    // Also include matching exercises from the 500+ catalog (kExercises)
+                    // that are not yet in the local DB list.
+                    final existingNames = exercises
+                        .map((e) => e.name.toLowerCase())
+                        .toSet();
+                    final catalogMatches = (_selectedCategory == 'Favorites' ||
+                            _selectedCategory == 'Custom')
+                        ? const <Exercise>[]
+                        : kExercises.where((catEx) {
+                            if (existingNames.contains(catEx.name.toLowerCase())) {
+                              return false;
+                            }
+                            if (trimmedQuery.isNotEmpty) {
+                              final q = trimmedQuery.toLowerCase();
+                              if (!catEx.name.toLowerCase().contains(q) &&
+                                  !catEx.primary.toLowerCase().contains(q) &&
+                                  !catEx.equipment.toLowerCase().contains(q)) {
+                                return false;
+                              }
+                            }
+                            if (_selectedCategory == 'All') {
+                              // Only expand full 500+ catalog when searching or filtering
+                              return trimmedQuery.isNotEmpty;
+                            }
+                            if (_selectedCategory == 'Home Workout') {
+                              return catEx.isHomeExercise;
+                            }
+                            return catEx.category.toLowerCase() ==
+                                _selectedCategory.toLowerCase();
+                          }).take(40).toList();
+
+                    final hasExactMatch = exercises.any(
+                          (e) => e.name.toLowerCase() == trimmedQuery.toLowerCase(),
+                        ) ||
+                        catalogMatches.any(
+                          (e) => e.name.toLowerCase() == trimmedQuery.toLowerCase(),
+                        );
+
+                    if (filtered.isEmpty && catalogMatches.isEmpty) {
                       return Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
@@ -301,13 +340,19 @@ class _ExercisePickerSheetState extends ConsumerState<_ExercisePickerSheet> {
                       );
                     }
 
+                    final showAddCustomBanner =
+                        trimmedQuery.isNotEmpty && !hasExactMatch;
+                    final totalCount = (showAddCustomBanner ? 1 : 0) +
+                        filtered.length +
+                        catalogMatches.length;
+
                     return ListView.builder(
                       padding: const EdgeInsets.symmetric(
                         horizontal: AppSpacing.lg,
                       ),
-                      itemCount: filtered.length + (trimmedQuery.isNotEmpty && !hasExactMatch ? 1 : 0),
+                      itemCount: totalCount,
                       itemBuilder: (ctx, idx) {
-                        if (trimmedQuery.isNotEmpty && !hasExactMatch && idx == 0) {
+                        if (showAddCustomBanner && idx == 0) {
                           return InkWell(
                             onTap: () => _showCreateCustomDialog(context, _searchController.text.trim()),
                             borderRadius: BorderRadius.circular(AppRadius.md),
@@ -373,13 +418,40 @@ class _ExercisePickerSheetState extends ConsumerState<_ExercisePickerSheet> {
                           );
                         }
 
-                        final exIndex = (trimmedQuery.isNotEmpty && !hasExactMatch) ? idx - 1 : idx;
-                        final ex = filtered[exIndex];
+                        final itemIdx = showAddCustomBanner ? idx - 1 : idx;
+                        if (itemIdx < filtered.length) {
+                          final ex = filtered[itemIdx];
+                          return _ExerciseRow(
+                            exercise: ex,
+                            cardBg: cardBg,
+                            borderColor: borderColor,
+                            onTap: () => Navigator.of(context).pop(ex),
+                          );
+                        }
+
+                        final catEx = catalogMatches[itemIdx - filtered.length];
+                        final previewModel = ExerciseModel(
+                          id: catEx.id,
+                          name: catEx.name,
+                          category: catEx.category,
+                          isCustom: false,
+                          createdAt: DateTime.now(),
+                        );
                         return _ExerciseRow(
-                          exercise: ex,
+                          exercise: previewModel,
                           cardBg: cardBg,
                           borderColor: borderColor,
-                          onTap: () => Navigator.of(context).pop(ex),
+                          onTap: () async {
+                            final repo = ref.read(repositoryProvider);
+                            final existing = await repo.getExerciseDefinitions();
+                            final match = existing
+                                .where((e) => e.name.toLowerCase() == catEx.name.toLowerCase())
+                                .firstOrNull;
+                            final resultEx = match ??
+                                await repo.createCustomExercise(catEx.name, catEx.category);
+                            ref.invalidate(exerciseListProvider);
+                            if (context.mounted) Navigator.of(context).pop(resultEx);
+                          },
                         );
                       },
                     );

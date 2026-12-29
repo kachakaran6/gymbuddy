@@ -128,6 +128,9 @@ class FakeWorkoutNotifier extends StateNotifier<WorkoutSessionModel?>
   Future<void> startWorkout() async {}
 
   @override
+  Future<void> repeatWorkout(WorkoutSessionModel sourceWorkout) async {}
+
+  @override
   Future<void> addExercise(String exerciseId) async {}
 
   @override

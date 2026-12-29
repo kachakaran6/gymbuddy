@@ -2,9 +2,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:showcaseview/showcaseview.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../core/providers/app_providers.dart';
+import '../../core/services/showcase_service.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/date_utils.dart';
 import '../../domain/models/models.dart';
@@ -28,13 +30,53 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen> {
   bool _isStarting = false;
   String? _startError;
 
+  final GlobalKey _keyTimer = GlobalKey();
+  final GlobalKey _keyFinish = GlobalKey();
+  final GlobalKey _keyAddExercise = GlobalKey();
+  final GlobalKey _keyWeightHeader = GlobalKey();
+  final GlobalKey _keyAddSet = GlobalKey();
+
+  late final ShowcaseView _loggerShowcase;
+
   @override
   void initState() {
     super.initState();
     _startTimer();
+    _loggerShowcase = ShowcaseView.register(
+      scope: ShowcaseTourService.loggerScope,
+      enableAutoScroll: true,
+      skipIfTargetNotPresent: true,
+      onFinish: ShowcaseTourService.markLoggerTourSeen,
+      onDismiss: (_) => ShowcaseTourService.markLoggerTourSeen(),
+    );
+    ShowcaseTourService.loggerReplayNotifier.addListener(_onReplayRequested);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (await ShowcaseTourService.shouldShowLoggerTour() && mounted) {
+        _startLoggerTour();
+      }
+    });
     try {
       WakelockPlus.enable().catchError((_) {});
     } catch (_) {}
+  }
+
+  void _onReplayRequested() {
+    if (mounted) {
+      _startLoggerTour();
+    }
+  }
+
+  void _startLoggerTour() {
+    Future.delayed(const Duration(milliseconds: 450), () {
+      if (!mounted) return;
+      _loggerShowcase.startShowCase([
+        _keyAddExercise,
+        _keyWeightHeader,
+        _keyAddSet,
+        _keyTimer,
+        _keyFinish,
+      ]);
+    });
   }
 
   void _startTimer() {
@@ -51,6 +93,8 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    ShowcaseTourService.loggerReplayNotifier.removeListener(_onReplayRequested);
+    _loggerShowcase.unregister();
     try {
       WakelockPlus.disable().catchError((_) {});
     } catch (_) {}
@@ -302,70 +346,87 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen> {
             icon: const Icon(Icons.arrow_back_rounded),
             onPressed: () => _handlePopScope(false),
           ),
-          title: InkWell(
-            onTap: () async {
-              HapticFeedback.lightImpact();
-              await ref.read(activeWorkoutProvider.notifier).togglePause();
-            },
-            borderRadius: BorderRadius.circular(20),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: workout.isPaused
-                          ? Colors.grey
-                          : (workout.isStaleWarning
-                                ? Colors.red
-                                : Colors.orange),
-                      shape: BoxShape.circle,
+          title: Showcase(
+            key: _keyTimer,
+            title: 'Live Workout Timer',
+            description:
+                'Tap the timer anytime to pause or resume your session.',
+            child: InkWell(
+              onTap: () async {
+                HapticFeedback.lightImpact();
+                await ref.read(activeWorkoutProvider.notifier).togglePause();
+              },
+              borderRadius: BorderRadius.circular(20),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: workout.isPaused
+                            ? Colors.grey
+                            : (workout.isStaleWarning
+                                  ? Colors.red
+                                  : Colors.orange),
+                        shape: BoxShape.circle,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Text(
-                    GymDateUtils.formatDuration(totalElapsed),
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: workout.isPaused
-                          ? theme.colorScheme.onSurfaceVariant
-                          : null,
+                    const SizedBox(width: AppSpacing.sm),
+                    Text(
+                      GymDateUtils.formatDuration(totalElapsed),
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: workout.isPaused
+                            ? theme.colorScheme.onSurfaceVariant
+                            : null,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Icon(
-                    workout.isPaused
-                        ? Icons.play_arrow_rounded
-                        : Icons.pause_rounded,
-                    size: 16,
-                    color: workout.isPaused
-                        ? Colors.green
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
-                ],
+                    const SizedBox(width: 6),
+                    Icon(
+                      workout.isPaused
+                          ? Icons.play_arrow_rounded
+                          : Icons.pause_rounded,
+                      size: 16,
+                      color: workout.isPaused
+                          ? Colors.green
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
           centerTitle: true,
           actions: [
+            IconButton(
+              tooltip: 'Workout Logger Guide',
+              icon: const Icon(Icons.help_outline_rounded, size: 20),
+              onPressed: _startLoggerTour,
+            ),
             Padding(
               padding: const EdgeInsets.only(right: AppSpacing.md),
               child: Center(
-                child: FilledButton(
-                  onPressed: () {
-                    HapticFeedback.mediumImpact();
-                    _finishWorkout(workout, prefs.weightUnit);
-                  },
-                  style: FilledButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  child: const Text(
-                    'Finish',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+                child: Showcase(
+                  key: _keyFinish,
+                  title: 'Finish & Share Workout',
+                  description:
+                      'Tap Finish when done to save your sets, detect new Personal Records, and open your Shareable Workout Card!',
+                  child: FilledButton(
+                    onPressed: () {
+                      HapticFeedback.mediumImpact();
+                      _finishWorkout(workout, prefs.weightUnit);
+                    },
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: const Text(
+                      'Finish',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ),
               ),
@@ -462,6 +523,7 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen> {
                             theme,
                             workoutEx,
                             prefs.weightUnit,
+                            isFirstCard: idx == 0,
                           );
                         },
                       ),
@@ -506,10 +568,16 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen> {
               ),
               const Spacer(),
               // Primary add exercise
-              FilledButton.icon(
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Add Exercise'),
-                onPressed: () => _addExercise(context),
+              Showcase(
+                key: _keyAddExercise,
+                title: 'Add Exercises',
+                description:
+                    'Tap Add Exercise to search 500+ movements (including Hammer Curls, Push-Ups, Squats) or create your own custom exercise.',
+                child: FilledButton.icon(
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Add Exercise'),
+                  onPressed: () => _addExercise(context),
+                ),
               ),
             ],
           ),
@@ -558,8 +626,9 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen> {
     WidgetRef ref,
     ThemeData theme,
     WorkoutExerciseModel workoutEx,
-    String weightUnit,
-  ) {
+    String weightUnit, {
+    bool isFirstCard = false,
+  }) {
     final exName = workoutEx.exercise?.name ?? 'Exercise';
     final category = workoutEx.exercise?.category ?? '';
     final isDark = theme.brightness == Brightness.dark;
@@ -602,21 +671,53 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen> {
                             ),
                           ),
                           if (workoutEx.exercise?.isBodyweight == true) ...[
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.primaryContainer,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                'BW (+W)',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: theme.colorScheme.onPrimaryContainer,
+                            GestureDetector(
+                              onTap: () {
+                                showDialog(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: const Text('Bodyweight + Extra Weight'),
+                                    content: const Text(
+                                      'For bodyweight exercises like Push-ups, Pull-ups, or Dips:\n\n'
+                                      '• Leave weight blank or 0 for pure bodyweight.\n'
+                                      '• Enter extra weight (e.g. a plate or loaded backpack on your back) in the weight box to track weighted sets & PRs!',
+                                    ),
+                                    actions: [
+                                      FilledButton(
+                                        onPressed: () => Navigator.of(ctx).pop(),
+                                        child: const Text('Got it'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.primaryContainer,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      'BW (+W)',
+                                      style: theme.textTheme.labelSmall?.copyWith(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: theme.colorScheme.onPrimaryContainer,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    Icon(
+                                      Icons.info_outline_rounded,
+                                      size: 11,
+                                      color: theme.colorScheme.onPrimaryContainer,
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -717,14 +818,33 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   flex: 3,
-                  child: Text(
-                    weightUnit,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+                  child: isFirstCard
+                      ? Showcase(
+                          key: _keyWeightHeader,
+                          title: 'Log Weight (Including +W)',
+                          description:
+                              'Enter the weight lifted. Doing weighted bodyweight moves (like putting weight on your back for Push-ups)? Just type the added weight here, or leave 0 for bodyweight!',
+                          child: Text(
+                            workoutEx.exercise?.isBodyweight == true
+                                ? '$weightUnit (+W)'
+                                : weightUnit,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        )
+                      : Text(
+                          workoutEx.exercise?.isBodyweight == true
+                              ? '$weightUnit (+W)'
+                              : weightUnit,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -804,24 +924,53 @@ class _WorkoutLoggerScreenState extends ConsumerState<WorkoutLoggerScreen> {
               horizontal: AppSpacing.xs,
               vertical: 2,
             ),
-            child: TextButton.icon(
-              icon: Icon(
-                Icons.add_rounded,
-                size: 18,
-                color: theme.colorScheme.primary,
-              ),
-              label: Text(
-                'Add Set',
-                style: TextStyle(
-                  color: theme.colorScheme.primary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              onPressed: () {
-                HapticFeedback.selectionClick();
-                ref.read(activeWorkoutProvider.notifier).addSet(workoutEx.id);
-              },
-            ),
+            child: isFirstCard
+                ? Showcase(
+                    key: _keyAddSet,
+                    title: 'Auto-Filled Sets',
+                    description:
+                        'Tap + Add Set to add another set — it automatically copies your previous set\'s weight, reps, and RIR so you don\'t have to re-type!',
+                    child: TextButton.icon(
+                      icon: Icon(
+                        Icons.add_rounded,
+                        size: 18,
+                        color: theme.colorScheme.primary,
+                      ),
+                      label: Text(
+                        'Add Set',
+                        style: TextStyle(
+                          color: theme.colorScheme.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        ref
+                            .read(activeWorkoutProvider.notifier)
+                            .addSet(workoutEx.id);
+                      },
+                    ),
+                  )
+                : TextButton.icon(
+                    icon: Icon(
+                      Icons.add_rounded,
+                      size: 18,
+                      color: theme.colorScheme.primary,
+                    ),
+                    label: Text(
+                      'Add Set',
+                      style: TextStyle(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      ref
+                          .read(activeWorkoutProvider.notifier)
+                          .addSet(workoutEx.id);
+                    },
+                  ),
           ),
         ],
       ),
@@ -941,14 +1090,19 @@ class _WorkoutSetRowItemState extends State<_WorkoutSetRowItem> {
   final FocusNode _weightFocus = FocusNode();
   final FocusNode _repsFocus = FocusNode();
 
+  String _formatWeightInput(double weightKg) {
+    final converted = GymDateUtils.convertWeight(weightKg, widget.weightUnit);
+    if (converted == converted.roundToDouble()) {
+      return converted.toInt().toString();
+    }
+    return converted.toStringAsFixed(1);
+  }
+
   @override
   void initState() {
     super.initState();
     final wVal = widget.setModel.weightKg != null
-        ? GymDateUtils.convertWeight(
-            widget.setModel.weightKg!,
-            widget.weightUnit,
-          ).toStringAsFixed(1)
+        ? _formatWeightInput(widget.setModel.weightKg!)
         : '';
     final rVal = widget.setModel.reps?.toString() ?? '';
     _weightCtrl = TextEditingController(text: wVal);
@@ -960,10 +1114,7 @@ class _WorkoutSetRowItemState extends State<_WorkoutSetRowItem> {
     super.didUpdateWidget(oldWidget);
     if (!_weightFocus.hasFocus) {
       final wVal = widget.setModel.weightKg != null
-          ? GymDateUtils.convertWeight(
-              widget.setModel.weightKg!,
-              widget.weightUnit,
-            ).toStringAsFixed(1)
+          ? _formatWeightInput(widget.setModel.weightKg!)
           : '';
       if (_weightCtrl.text != wVal) {
         _weightCtrl.text = wVal;

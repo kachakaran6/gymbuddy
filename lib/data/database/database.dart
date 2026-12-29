@@ -198,10 +198,42 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? e]) : super(e ?? _openConnection());
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   static QueryExecutor _openConnection() {
     return driftDatabase(name: 'gymbuddy_db');
+  }
+
+  Future<bool> _columnExists(String tableName, String columnName) async {
+    final result = await customSelect('PRAGMA table_info("$tableName")').get();
+    return result.any((row) => row.read<String>('name') == columnName);
+  }
+
+  Future<void> _addColumnIfNotExists(
+    Migrator m,
+    TableInfo<Table, dynamic> table,
+    GeneratedColumn<Object> column,
+  ) async {
+    if (!await _columnExists(table.actualTableName, column.name)) {
+      await m.addColumn(table, column);
+    }
+  }
+
+  Future<bool> _tableExists(String tableName) async {
+    final result = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name = ?",
+      variables: [Variable.withString(tableName)],
+    ).get();
+    return result.isNotEmpty;
+  }
+
+  Future<void> _createTableIfNotExists(
+    Migrator m,
+    TableInfo<Table, dynamic> table,
+  ) async {
+    if (!await _tableExists(table.actualTableName)) {
+      await m.createTable(table);
+    }
   }
 
   @override
@@ -212,21 +244,35 @@ class AppDatabase extends _$AppDatabase {
       },
       onUpgrade: (Migrator m, int from, int to) async {
         if (from < 2) {
-          await m.addColumn(
+          await _addColumnIfNotExists(
+            m,
             exerciseDefinitions,
             exerciseDefinitions.isFavorite,
           );
         }
         if (from < 4) {
-          await m.createTable(workoutTemplates);
-          await m.createTable(workoutTemplateExercises);
+          await _createTableIfNotExists(m, workoutTemplates);
+          await _createTableIfNotExists(m, workoutTemplateExercises);
         }
-        if (from < 5) {
-          await m.addColumn(workoutSets, workoutSets.rir);
-          await m.addColumn(workoutSets, workoutSets.rpe);
-          await m.addColumn(workouts, workouts.pausedAt);
-          await m.addColumn(workouts, workouts.pausedSeconds);
-          await m.addColumn(workouts, workouts.totalDurationSeconds);
+        if (from < 6) {
+          // Idempotent repair for v5/v6: ensures all columns exist even if an
+          // earlier build already had `rir` or partially migrated.
+          await _addColumnIfNotExists(
+            m,
+            exerciseDefinitions,
+            exerciseDefinitions.isFavorite,
+          );
+          await _createTableIfNotExists(m, workoutTemplates);
+          await _createTableIfNotExists(m, workoutTemplateExercises);
+          await _addColumnIfNotExists(m, workoutSets, workoutSets.rir);
+          await _addColumnIfNotExists(m, workoutSets, workoutSets.rpe);
+          await _addColumnIfNotExists(m, workouts, workouts.pausedAt);
+          await _addColumnIfNotExists(m, workouts, workouts.pausedSeconds);
+          await _addColumnIfNotExists(
+            m,
+            workouts,
+            workouts.totalDurationSeconds,
+          );
         }
       },
       beforeOpen: (details) async {

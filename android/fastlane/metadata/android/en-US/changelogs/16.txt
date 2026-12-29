@@ -1,0 +1,1 @@
+• Fixed SQLite database migration error (duplicate column rir) on Workout History and Statistics.

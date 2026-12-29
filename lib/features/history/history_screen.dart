@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/date_utils.dart';
 import '../../domain/models/models.dart';
 import '../../widgets/gym_widgets.dart';
+import '../workout/widgets/share_workout_modal.dart';
+import '../workout/workout_logger_screen.dart';
 
 class HistoryScreen extends ConsumerWidget {
   const HistoryScreen({super.key});
@@ -41,6 +44,27 @@ class HistoryScreen extends ConsumerWidget {
               return _WorkoutHistoryCard(
                 workout: workout,
                 weightUnit: prefs.weightUnit,
+                onRepeat: () async {
+                  HapticFeedback.mediumImpact();
+                  await ref
+                      .read(activeWorkoutProvider.notifier)
+                      .repeatWorkout(workout);
+                  if (context.mounted) {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const WorkoutLoggerScreen(),
+                      ),
+                    );
+                  }
+                },
+                onShare: () {
+                  HapticFeedback.lightImpact();
+                  ShareWorkoutModal.show(
+                    context,
+                    workout: workout,
+                    weightUnit: prefs.weightUnit,
+                  );
+                },
               );
             },
           );
@@ -55,8 +79,15 @@ class HistoryScreen extends ConsumerWidget {
 class _WorkoutHistoryCard extends StatefulWidget {
   final WorkoutSessionModel workout;
   final String weightUnit;
+  final VoidCallback onRepeat;
+  final VoidCallback onShare;
 
-  const _WorkoutHistoryCard({required this.workout, required this.weightUnit});
+  const _WorkoutHistoryCard({
+    required this.workout,
+    required this.weightUnit,
+    required this.onRepeat,
+    required this.onShare,
+  });
 
   @override
   State<_WorkoutHistoryCard> createState() => _WorkoutHistoryCardState();
@@ -256,6 +287,27 @@ class _WorkoutHistoryCardState extends State<_WorkoutHistoryCard>
                           ),
                         );
                       }),
+                      const SizedBox(height: AppSpacing.sm),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: widget.onShare,
+                              icon: const Icon(Icons.share_rounded, size: 16),
+                              label: const Text('Share'),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            flex: 2,
+                            child: FilledButton.icon(
+                              onPressed: widget.onRepeat,
+                              icon: const Icon(Icons.replay_rounded, size: 16),
+                              label: const Text('Repeat Workout'),
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:showcaseview/showcaseview.dart';
 
 import '../../core/providers/app_providers.dart';
+import '../../core/services/showcase_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_utils.dart';
@@ -35,12 +37,74 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   WorkoutMode _mode = WorkoutMode.all;
   String _selectedMuscle = 'chest';
 
+  final GlobalKey _keyStreak = GlobalKey();
+  final GlobalKey _keyHub = GlobalKey();
+  final GlobalKey _keyMode = GlobalKey();
+  final GlobalKey _keyStartWorkout = GlobalKey();
+  final GlobalKey _keyQuickLog = GlobalKey();
+  final GlobalKey _keyRepeatLast = GlobalKey();
+  final GlobalKey _keyCheckIn = GlobalKey();
+  final GlobalKey _keyBodyMap = GlobalKey();
+  final GlobalKey _keyQuickRoutines = GlobalKey();
+
+  late final ShowcaseView _homeShowcase;
+
+  @override
+  void initState() {
+    super.initState();
+    _homeShowcase = ShowcaseView.register(
+      scope: ShowcaseTourService.homeScope,
+      enableAutoScroll: true,
+      skipIfTargetNotPresent: true,
+      onFinish: ShowcaseTourService.markHomeTourSeen,
+      onDismiss: (_) => ShowcaseTourService.markHomeTourSeen(),
+    );
+    ShowcaseTourService.homeReplayNotifier.addListener(_onReplayRequested);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (await ShowcaseTourService.shouldShowHomeTour() && mounted) {
+        _startHomeTour();
+      }
+    });
+  }
+
+  void _onReplayRequested() {
+    if (mounted) {
+      _startHomeTour();
+    }
+  }
+
+  void _startHomeTour() {
+    Future.delayed(const Duration(milliseconds: 350), () {
+      if (!mounted) return;
+      _homeShowcase.startShowCase([
+        _keyMode,
+        _keyStartWorkout,
+        _keyQuickLog,
+        _keyRepeatLast,
+        _keyCheckIn,
+        _keyBodyMap,
+        _keyQuickRoutines,
+        _keyStreak,
+        _keyHub,
+      ]);
+    });
+  }
+
+  @override
+  void dispose() {
+    ShowcaseTourService.homeReplayNotifier.removeListener(_onReplayRequested);
+    _homeShowcase.unregister();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final gc = context.gc;
     final userName = ref.watch(userNameProvider);
     final attState = ref.watch(attendanceProvider);
     final activeWorkout = ref.watch(activeWorkoutProvider);
+    final completedWorkoutsAsync = ref.watch(completedWorkoutsProvider);
+    final lastWorkout = completedWorkoutsAsync.valueOrNull?.firstOrNull;
     final totalXpAsync = ref.watch(totalXpProvider);
     final schedules = ref.watch(gymScheduleProvider);
 
@@ -87,25 +151,55 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ],
 
               // 3. Workout Mode Filter
-              _buildModeSelector(gc),
+              Showcase(
+                key: _keyMode,
+                title: '1. Choose Training Mode',
+                description:
+                    'Switch between All Workouts, Gym Floor (barbells & machines), or Home Workout (bodyweight & dumbbells).',
+                child: _buildModeSelector(gc),
+              ),
               const SizedBox(height: 18),
 
               // 4. Focus Hero Card
               _buildFocusHero(context, gc, isCheckedIn, todaySchedule.enabled),
+
+              // 4b. Repeat Last Workout (for flexible / unscheduled training)
+              if (lastWorkout != null && lastWorkout.exercises.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Showcase(
+                  key: _keyRepeatLast,
+                  title: '4. Reuse Your Last Workout',
+                  description:
+                      'Train without a fixed schedule? Tap Repeat to auto-start your last workout with a fresh 0:00 timer and all your previous exercises & weights ready.',
+                  child: _buildRepeatLastCard(context, gc, lastWorkout),
+                ),
+              ],
               const SizedBox(height: 20),
 
               // 5. 7-Day Consistency & Attendance Strip
-              _buildWeekStrip(gc, attState, todayWeekday, isCheckedIn),
+              Showcase(
+                key: _keyCheckIn,
+                title: '5. Daily Check-In & Streak',
+                description:
+                    'Tap Check In each day you train to earn +10 XP and keep your weekly consistency streak alive.',
+                child: _buildWeekStrip(gc, attState, todayWeekday, isCheckedIn),
+              ),
               const SizedBox(height: 22),
 
               // 6. Interactive Anatomical Muscle Map Preview
-              _buildBodyMapCard(context, gc),
+              Showcase(
+                key: _keyBodyMap,
+                title: '6. Interactive Muscle Map',
+                description:
+                    'Tap any muscle on the front or back body map to highlight it and browse targeted exercises.',
+                child: _buildBodyMapCard(context, gc),
+              ),
               const SizedBox(height: 22),
 
               // 7. This Week Metrics
               const Kicker('Weekly Performance'),
               const SizedBox(height: 10),
-              _buildMetricsRow(gc, streak, totalXpAsync.value ?? 0),
+              _buildMetricsRow(gc, streak, totalXpAsync.valueOrNull ?? 0),
               const SizedBox(height: 24),
 
               // 8. Quick Routines & Splits (Home & Gym)
@@ -134,7 +228,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ],
               ),
               const SizedBox(height: 12),
-              _buildQuickRoutinesRow(context, gc),
+              Showcase(
+                key: _keyQuickRoutines,
+                title: '7. Quick Workout Routines',
+                description:
+                    'Pick a ready-made Home Calisthenics, Dumbbell, or Gym Push/Pull/Legs template to start in seconds.',
+                child: _buildQuickRoutinesRow(context, gc),
+              ),
               const SizedBox(height: 24),
 
               // 9. Recommended Exercises Carousel
@@ -221,56 +321,68 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             // Flame streak badge
-            GestureDetector(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'Current streak: $streak days! Longest streak: ${streakModel.longestStreak} days.',
+            Showcase(
+              key: _keyStreak,
+              title: '8. Your Consistency Streak',
+              description:
+                  'Track your current and longest workout streaks right here.',
+              child: GestureDetector(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Current streak: $streak days! Longest streak: ${streakModel.longestStreak} days.',
+                      ),
+                      duration: const Duration(seconds: 2),
                     ),
-                    duration: const Duration(seconds: 2),
+                  );
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 7,
                   ),
-                );
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: gc.bgRaised,
-                  border: Border.all(color: gc.border),
-                  borderRadius: BorderRadius.circular(100),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.local_fire_department_rounded,
-                      size: 16,
-                      color: gc.accent,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '$streak',
-                      style: AppTheme.d(
-                        13,
-                        weight: FontWeight.w700,
+                  decoration: BoxDecoration(
+                    color: gc.bgRaised,
+                    border: Border.all(color: gc.border),
+                    borderRadius: BorderRadius.circular(100),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.local_fire_department_rounded,
+                        size: 16,
                         color: gc.accent,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 4),
+                      Text(
+                        '$streak',
+                        style: AppTheme.d(
+                          13,
+                          weight: FontWeight.w700,
+                          color: gc.accent,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
             const SizedBox(width: 8),
             // Consolidated Quick Hub & Tools Button
-            _roundIconBtn(
-              gc,
-              icon: Icons.grid_view_rounded,
-              tooltip: 'Gym Tools & Quick Actions',
-              onTap: () => _showQuickHubModal(context, gc),
+            Showcase(
+              key: _keyHub,
+              title: '9. Gym Tools & App Tour',
+              description:
+                  'Open Gym Tools (1RM, Plate Loader, Macros), Achievements, Quick Log, or replay this Interactive Tour anytime!',
+              child: _roundIconBtn(
+                gc,
+                icon: Icons.grid_view_rounded,
+                tooltip: 'Gym Tools & Quick Actions',
+                onTap: () => _showQuickHubModal(context, gc),
+              ),
             ),
           ],
         ),
@@ -364,6 +476,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   onTap: () {
                     Navigator.of(ctx).pop();
                     HowToUseGuideModal.show(context);
+                  },
+                ),
+                const SizedBox(height: 10),
+                _buildHubItem(
+                  gc,
+                  icon: Icons.explore_outlined,
+                  iconColor: gc.accent,
+                  title: 'Replay Interactive Tour',
+                  subtitle: 'Step-by-step highlight walkthrough of every feature',
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    ShowcaseTourService.requestHomeTourReplay();
                   },
                 ),
               ],
@@ -574,35 +698,47 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     children: [
                       Expanded(
                         flex: 3,
-                        child: PrimaryButton(
-                          label: 'Start Workout',
-                          icon: Icons.play_arrow_rounded,
-                          onTap: () async {
-                            HapticFeedback.mediumImpact();
-                            await ref
-                                .read(activeWorkoutProvider.notifier)
-                                .startWorkout();
-                            if (context.mounted) {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => const WorkoutLoggerScreen(),
-                                ),
-                              );
-                            }
-                          },
+                        child: Showcase(
+                          key: _keyStartWorkout,
+                          title: '2. Start a Full Workout',
+                          description:
+                              'Tap Start Workout to open the live logger: add exercises, log weight & reps (even extra weight on your back for push-ups!), use the auto rest timer, and share your summary.',
+                          child: PrimaryButton(
+                            label: 'Start Workout',
+                            icon: Icons.play_arrow_rounded,
+                            onTap: () async {
+                              HapticFeedback.mediumImpact();
+                              await ref
+                                  .read(activeWorkoutProvider.notifier)
+                                  .startWorkout();
+                              if (context.mounted) {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => const WorkoutLoggerScreen(),
+                                  ),
+                                );
+                              }
+                            },
+                          ),
                         ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         flex: 2,
-                        child: SecondaryButton(
-                          label: 'Quick Log',
-                          icon: Icons.bolt_rounded,
-                          height: 54,
-                          onTap: () {
-                            HapticFeedback.lightImpact();
-                            QuickLogSheet.show(context);
-                          },
+                        child: Showcase(
+                          key: _keyQuickLog,
+                          title: '3. Quick Log a Set',
+                          description:
+                              'In a hurry? Quick Log lets you record a single exercise in seconds without starting a full timer.',
+                          child: SecondaryButton(
+                            label: 'Quick Log',
+                            icon: Icons.bolt_rounded,
+                            height: 54,
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              QuickLogSheet.show(context);
+                            },
+                          ),
                         ),
                       ),
                     ],
@@ -612,6 +748,96 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildRepeatLastCard(
+    BuildContext context,
+    GymColors gc,
+    WorkoutSessionModel lastWorkout,
+  ) {
+    final exNames = lastWorkout.exercises
+        .map((e) => e.exercise?.name ?? 'Exercise')
+        .take(3)
+        .join(' · ');
+    final moreCount = lastWorkout.exercises.length > 3
+        ? ' +${lastWorkout.exercises.length - 3}'
+        : '';
+    final dateLabel = GymDateUtils.formatDate(lastWorkout.startedAt);
+
+    return SoftCard(
+      radius: 20,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: gc.accent.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(Icons.replay_rounded, color: gc.accent, size: 22),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'REPEAT LAST WORKOUT · $dateLabel'.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.s(
+                    10,
+                    weight: FontWeight.w800,
+                    color: gc.accent,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '$exNames$moreCount',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.d(
+                    15,
+                    weight: FontWeight.w700,
+                    color: gc.text,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            onPressed: () async {
+              HapticFeedback.mediumImpact();
+              await ref
+                  .read(activeWorkoutProvider.notifier)
+                  .repeatWorkout(lastWorkout);
+              if (context.mounted) {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const WorkoutLoggerScreen(),
+                  ),
+                );
+              }
+            },
+            icon: const Icon(Icons.play_arrow_rounded, size: 18),
+            label: const Text(
+              'Reuse',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+            ),
+          ),
+        ],
       ),
     );
   }

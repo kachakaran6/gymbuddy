@@ -305,6 +305,12 @@ class WorkoutNotifier extends StateNotifier<WorkoutSessionModel?> {
     state = session;
   }
 
+  Future<void> repeatWorkout(WorkoutSessionModel sourceWorkout) async {
+    final todayIso = GymDateUtils.todayIso();
+    final session = await _repo.repeatWorkout(sourceWorkout, todayIso);
+    state = session;
+  }
+
   Future<void> addExercise(String exerciseId) async {
     if (state == null) return;
     await _repo.addExerciseToWorkout(state!.id, exerciseId);

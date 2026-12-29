@@ -5,17 +5,17 @@
     
     
       
-      <testcase classname="fastlane.lanes" name="0: default_platform" time="0.0014594">
+      <testcase classname="fastlane.lanes" name="0: default_platform" time="0.0008473">
         
       </testcase>
     
       
-      <testcase classname="fastlane.lanes" name="1: flutter build appbundle --release --build-number=6" time="103.4762638">
+      <testcase classname="fastlane.lanes" name="1: flutter build appbundle --release --build-number=16" time="453.0912139">
         
       </testcase>
     
       
-      <testcase classname="fastlane.lanes" name="2: upload_to_play_store" time="73.0802953">
+      <testcase classname="fastlane.lanes" name="2: upload_to_play_store" time="111.0951475">
         
       </testcase>
     

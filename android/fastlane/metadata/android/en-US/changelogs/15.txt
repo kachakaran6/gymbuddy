@@ -1,5 +1,9 @@
-• Streamlined Settings with enhanced privacy transparency and offline-first compliance.
-• Cleaned companion apps catalog with instant offline support.
-• Resolved workout status header layout and text overlap on the Home Screen.
-• Standardized open-source license registration in compliance with Google Play distribution policies.
-• Performance improvements, stability upgrades, and bug fixes.
+Welcome to GymBuddy — your offline fitness & consistency companion!
+
+• Complete workout logger with custom routines & set tracking
+• Smart rest timer with audio chime & tactical haptics
+• 1-tap daily check-in to build & protect your gym streaks
+• Interactive anatomical muscle map & visual progress heatmaps
+• 7 essential gym tools: 1RM, Barbell Plate Loader, Macros & Body Fat
+• 100% offline privacy with local backup & CSV import
+• Seamless dark & light themes

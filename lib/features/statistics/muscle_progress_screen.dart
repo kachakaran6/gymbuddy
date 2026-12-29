@@ -383,7 +383,7 @@ class MuscleProgressScreen extends ConsumerWidget {
   }
 
   void _showMuscleDetails(BuildContext context, WidgetRef ref, MuscleGroup muscle, MuscleAnalyticsResult result) {
-    final exercises = ref.read(exerciseListProvider).value ?? [];
+    final exercises = ref.read(exerciseListProvider).valueOrNull ?? [];
     final stats = result.stats[muscle]!;
     final score = result.normalizedScores[muscle] ?? 0.0;
     

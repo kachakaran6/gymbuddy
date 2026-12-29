@@ -107,10 +107,15 @@ class GymRepository {
       }
     }
 
-    // Seed exercise definitions
+    // Seed exercise definitions (insert any missing core exercises for new & existing users)
     final existingExercises = await db.select(db.exerciseDefinitions).get();
-    if (existingExercises.isEmpty) {
-      for (final ex in SeedData.initialExercises) {
+    final existingIds = existingExercises.map((e) => e.id).toSet();
+    final existingNames = existingExercises
+        .map((e) => e.name.toLowerCase())
+        .toSet();
+    for (final ex in SeedData.initialExercises) {
+      if (!existingIds.contains(ex.id) &&
+          !existingNames.contains(ex.name.toLowerCase())) {
         await db
             .into(db.exerciseDefinitions)
             .insert(
@@ -476,6 +481,75 @@ class GymRepository {
     );
   }
 
+  /// Starts a fresh active workout by cloning exercises and sets from a
+  /// previous session, resetting the workout timer and clearing set completion.
+  Future<WorkoutSessionModel> repeatWorkout(
+    WorkoutSessionModel sourceWorkout,
+    String? attendanceDate,
+  ) async {
+    // Discard any existing empty active draft so the repeated session starts fresh at 0:00
+    final existingActive = await getActiveWorkout();
+    if (existingActive != null) {
+      await discardWorkout(existingActive.id);
+    }
+
+    final id = _uuid.v4();
+    final now = DateTime.now();
+
+    await db
+        .into(db.workouts)
+        .insert(
+          WorkoutsCompanion.insert(
+            id: id,
+            attendanceDate: Value(attendanceDate),
+            startedAt: now,
+            status: 'active',
+          ),
+        );
+
+    for (var i = 0; i < sourceWorkout.exercises.length; i++) {
+      final srcEx = sourceWorkout.exercises[i];
+      final weId = _uuid.v4();
+      await db
+          .into(db.workoutExercises)
+          .insert(
+            WorkoutExercisesCompanion.insert(
+              id: weId,
+              workoutId: id,
+              exerciseId: srcEx.exerciseId,
+              sortOrder: i,
+            ),
+          );
+
+      if (srcEx.sets.isEmpty) {
+        await addSetToWorkoutExercise(weId);
+      } else {
+        for (var j = 0; j < srcEx.sets.length; j++) {
+          final srcSet = srcEx.sets[j];
+          await db
+              .into(db.workoutSets)
+              .insert(
+                WorkoutSetsCompanion.insert(
+                  id: _uuid.v4(),
+                  workoutExerciseId: weId,
+                  sortOrder: j,
+                  setType: Value(srcSet.setType.name),
+                  weightKg: Value(srcSet.weightKg),
+                  reps: Value(srcSet.reps),
+                  durationSeconds: Value(srcSet.durationSeconds),
+                  distanceMeters: Value(srcSet.distanceMeters),
+                  estimatedCalories: Value(srcSet.estimatedCalories),
+                  rir: Value(srcSet.rir),
+                  rpe: Value(srcSet.rpe),
+                ),
+              );
+        }
+      }
+    }
+
+    return (await getActiveWorkout())!;
+  }
+
   Future<void> addExerciseToWorkout(String workoutId, String exerciseId) async {
     final existingExs = await (db.select(
       db.workoutExercises,
@@ -506,9 +580,21 @@ class GymRepository {
   Future<void> addSetToWorkoutExercise(String workoutExerciseId) async {
     final existingSets = await (db.select(
       db.workoutSets,
-    )..where((t) => t.workoutExerciseId.equals(workoutExerciseId))).get();
+    )..where((t) => t.workoutExerciseId.equals(workoutExerciseId))
+          ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
+        .get();
     final sortOrder = existingSets.length;
     final setId = _uuid.v4();
+
+    // Auto-prefill from the last set (or last filled set) so the user doesn't
+    // have to re-type weight/reps/RIR every time they add another set.
+    WorkoutSet? templateSet;
+    if (existingSets.isNotEmpty) {
+      templateSet = existingSets.lastWhere(
+        (s) => s.weightKg != null || s.reps != null || s.rir != null,
+        orElse: () => existingSets.last,
+      );
+    }
 
     await db
         .into(db.workoutSets)
@@ -518,6 +604,13 @@ class GymRepository {
             workoutExerciseId: workoutExerciseId,
             sortOrder: sortOrder,
             setType: const Value('normal'),
+            weightKg: Value(templateSet?.weightKg),
+            reps: Value(templateSet?.reps),
+            durationSeconds: Value(templateSet?.durationSeconds),
+            distanceMeters: Value(templateSet?.distanceMeters),
+            estimatedCalories: Value(templateSet?.estimatedCalories),
+            rir: Value(templateSet?.rir),
+            rpe: Value(templateSet?.rpe),
           ),
         );
   }

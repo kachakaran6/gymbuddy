@@ -224,7 +224,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   ) {
     final theme = Theme.of(context);
     final dateStr = GymDateUtils.formatDate(date);
-    final workouts = ref.read(completedWorkoutsProvider).value ?? [];
+    final workouts = ref.read(completedWorkoutsProvider).valueOrNull ?? [];
     final dayWorkouts = workouts.where((w) {
       return w.startedAt.year == date.year &&
           w.startedAt.month == date.month &&
